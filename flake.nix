@@ -15,6 +15,11 @@
           runtimeInputs = [ valhalla pkgs.curl pkgs.coreutils pkgs.osmium-tool pkgs.python3Packages.osmium ];
           text = builtins.readFile ./scripts/build-graph;
         };
+        fetch-graph = pkgs.writeShellApplication {
+          name = "fetch-graph";
+          runtimeInputs = [ pkgs.curl pkgs.coreutils pkgs.jq pkgs.zstd ];
+          text = builtins.readFile ./scripts/fetch-graph;
+        };
       });
 
       nixosModules.default = { pkgs, lib, ... }:
@@ -26,26 +31,33 @@
           services.open-road-incidents.package = lib.mkDefault packages.open-road-incidents;
           services.open-road-incidents.valhalla.package = lib.mkDefault packages.valhalla;
           services.open-road-incidents.graph.package = lib.mkDefault packages.build-graph;
+          services.open-road-incidents.graph.fetchPackage = lib.mkDefault packages.fetch-graph;
         };
 
-      checks = forAll (pkgs: {
-        module = (nixpkgs.lib.nixosSystem {
-          inherit (pkgs.stdenv.hostPlatform) system;
-          modules = [
-            self.nixosModules.default
-            {
-              boot.loader.grub.enable = false;
-              fileSystems."/" = { device = "none"; fsType = "tmpfs"; };
-              system.stateVersion = "25.11";
-              services.open-road-incidents = {
-                enable = true;
-                virtualHost = "roads.example.org";
-                graph.enable = true;
-              };
-            }
-          ];
-        }).config.system.build.toplevel;
-      });
+      checks = forAll (pkgs:
+        let
+          system = graphSource: (nixpkgs.lib.nixosSystem {
+            inherit (pkgs.stdenv.hostPlatform) system;
+            modules = [
+              self.nixosModules.default
+              {
+                boot.loader.grub.enable = false;
+                fileSystems."/" = { device = "none"; fsType = "tmpfs"; };
+                system.stateVersion = "25.11";
+                services.open-road-incidents = {
+                  enable = true;
+                  virtualHost = "roads.example.org";
+                  graph.enable = true;
+                  graph.source = graphSource;
+                };
+              }
+            ];
+          }).config.system.build.toplevel;
+        in
+        {
+          module = system "build";
+          module-download = system "download";
+        });
 
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {

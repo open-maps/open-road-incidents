@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Fetches the newest car graph published by openmaps-data and leaves it in DIR/ready, unless it is the one fetched last.
+# Usage: fetch-graph DIR OWNER/REPOSITORY
+# FORCE=1 fetches even an unchanged release.
+set -euo pipefail
+
+dir=${1:?usage: fetch-graph DIR OWNER/REPOSITORY}
+repository=${2:?usage: fetch-graph DIR OWNER/REPOSITORY}
+user_agent="OpenRoadIncidents/0.1"
+
+mkdir -p "$dir/work" "$dir/ready"
+dir=$(cd "$dir" && pwd)
+
+tag=$(curl -fsSL -A "$user_agent" "https://api.github.com/repos/$repository/releases?per_page=100" |
+  jq -r '[.[] | select(.draft | not) | select(.tag_name | startswith("ori-"))] | sort_by(.tag_name) | last | .tag_name // empty')
+if [ -z "$tag" ]; then
+  echo "No graph published in $repository"
+  exit 0
+fi
+if [ "${FORCE:-0}" != 1 ] && [ "$(cat "$dir/work/fetched" 2>/dev/null)" = "$tag" ]; then
+  echo "Graph $tag was fetched already"
+  exit 0
+fi
+
+base="https://github.com/$repository/releases/download/$tag"
+curl -fsSL --retry 5 -A "$user_agent" -o "$dir/work/ori.json" "$base/ori.json"
+for file in valhalla_tiles.tar traffic.tar; do
+  rm -f "$dir/work/$file.zst"
+  jq -r --arg file "$file" '.files[] | select(.name == $file) | .parts[]' "$dir/work/ori.json" | while read -r part; do
+    curl -fsSL --retry 5 -A "$user_agent" "$base/$part" >>"$dir/work/$file.zst"
+  done
+  zstd -d -q -f --long=27 --rm "$dir/work/$file.zst" -o "$dir/work/$file"
+  expected=$(jq -r --arg file "$file" '.files[] | select(.name == $file) | .sha256' "$dir/work/ori.json")
+  if [ "$(sha256sum "$dir/work/$file" | cut -d' ' -f1)" != "$expected" ]; then
+    echo "$file of $tag does not match its checksum" >&2
+    rm -f "$dir/work/$file"
+    exit 1
+  fi
+done
+
+mv "$dir/work/valhalla_tiles.tar" "$dir/work/traffic.tar" "$dir/ready/"
+echo "$tag" >"$dir/work/fetched"
+echo "Fetched graph $tag into $dir/ready"

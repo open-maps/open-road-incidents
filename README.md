@@ -61,6 +61,16 @@ services.open-road-incidents.graph = {
 };
 ```
 
+`graph.source = "download"` fetches the graph instead. [openmaps-data](https://github.com/open-maps/openmaps-data) builds it weekly on GitHub with the same road filter, and `fetch-graph` takes its newest `ori-*` release, checks it against the published checksums and swaps it in like a local build. Weekly suits this source, as a download costs the server no build:
+
+```nix
+services.open-road-incidents.graph = {
+  enable = true;
+  source = "download";
+  schedule = "weekly";
+};
+```
+
 On a machine too small to build, build elsewhere and upload:
 
 ```sh

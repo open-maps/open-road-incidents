@@ -84,7 +84,21 @@ in
     };
 
     graph = {
-      enable = lib.mkEnableOption "keeping OSM extracts current and rebuilding the routing graph on this machine";
+      enable = lib.mkEnableOption "keeping the routing graph current, built on this machine or fetched";
+      source = lib.mkOption {
+        type = lib.types.enum [ "build" "download" ];
+        default = "build";
+        description = "`build` keeps OSM extracts current and builds the graph here. `download` fetches the graph openmaps-data builds weekly on GitHub, which spares this machine the extracts and the build.";
+      };
+      repository = lib.mkOption {
+        type = lib.types.str;
+        default = "open-maps/openmaps-data";
+        description = "GitHub repository whose newest `ori-*` release holds the graph, with `source = \"download\"`.";
+      };
+      fetchPackage = lib.mkOption {
+        type = lib.types.package;
+        description = "The fetch-graph script.";
+      };
       package = lib.mkOption {
         type = lib.types.package;
         description = "The build-graph script.";
@@ -100,7 +114,7 @@ in
           "europe/spain"
           "europe/germany"
         ];
-        description = "Geofabrik regions the graph covers.";
+        description = "Geofabrik regions the graph covers, with `source = \"build\"`.";
       };
       schedule = lib.mkOption {
         type = lib.types.str;
@@ -206,7 +220,7 @@ in
     };
 
     systemd.services.open-road-incidents-graph = lib.mkIf cfg.graph.enable {
-      description = "Update OSM extracts and rebuild the Valhalla graph";
+      description = "Update the Valhalla graph";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
       environment.CONCURRENCY = toString cfg.graph.concurrency;
@@ -214,7 +228,11 @@ in
         Type = "oneshot";
         User = "open-road-incidents";
         Group = "open-road-incidents";
-        ExecStart = "${lib.getExe cfg.graph.package} ${dataDir}/graph ${lib.escapeShellArgs cfg.graph.regions}";
+        ExecStart =
+          if cfg.graph.source == "build" then
+            "${lib.getExe cfg.graph.package} ${dataDir}/graph ${lib.escapeShellArgs cfg.graph.regions}"
+          else
+            "${lib.getExe cfg.graph.fetchPackage} ${dataDir}/graph ${lib.escapeShellArgs [ cfg.graph.repository ]}";
         ExecStartPost = "+" + pkgs.writeShellScript "open-road-incidents-graph-install" ''
           ready=${dataDir}/graph/ready
           if [ -f $ready/valhalla_tiles.tar ] && [ -f $ready/traffic.tar ]; then
