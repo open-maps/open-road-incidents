@@ -9,7 +9,7 @@
       packages = forAll (pkgs: rec {
         default = open-road-incidents;
         open-road-incidents = pkgs.callPackage ./nix/package.nix { };
-        valhalla = pkgs.callPackage ./nix/valhalla.nix { };
+        valhalla = pkgs.valhalla;
         build-graph = pkgs.writeShellApplication {
           name = "build-graph";
           runtimeInputs = [ valhalla pkgs.curl pkgs.coreutils pkgs.osmium-tool pkgs.python3Packages.osmium ];
